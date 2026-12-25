@@ -209,7 +209,7 @@ Windows:
 mvnw.cmd test
 ```
 
-**Evidência da Etapa 06:** a execução registrada no processo de validação do projeto reportou 19 testes, sem falhas, erros ou testes ignorados. Esse resultado corresponde à execução documentada naquela etapa; não representa uma nova execução realizada durante a atualização deste README.
+Na última execução automatizada registrada, 19 testes foram executados sem falhas, erros ou testes ignorados.
 
 ## Docker
 
