@@ -8,6 +8,7 @@ import com.site.url.repository.UrlRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -104,6 +105,23 @@ class UrlServiceTest {
 
         assertTrue(resposta.urlCurta().matches("[A-Za-z0-9]{10}"));
         verify(urlRepository, times(2)).saveAndFlush(any(Url.class));
+    }
+
+    @Test
+    void urlCurtaMontagem_DeveAplicarPrazoDeExpiracaoConfigurado() {
+        UrlService serviceComTresDias = new UrlService(urlRepository, new UrlMapper(), "https://short.example", 3);
+        UrlRequisicaoDTO requisicao = new UrlRequisicaoDTO("https://meusite.com/prazo");
+        when(urlRepository.findByUrlLonga(requisicao.urlLonga())).thenReturn(Optional.empty());
+        when(urlRepository.findByUrlCurta(anyString())).thenReturn(Optional.empty());
+        when(urlRepository.saveAndFlush(any(Url.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        serviceComTresDias.urlCurtaMontagem(requisicao);
+
+        ArgumentCaptor<Url> captor = ArgumentCaptor.forClass(Url.class);
+        verify(urlRepository).saveAndFlush(captor.capture());
+        LocalDateTime expiracao = captor.getValue().getDataExpiracao();
+        assertTrue(expiracao.isAfter(LocalDateTime.now().plusDays(2).minusMinutes(1)));
+        assertTrue(expiracao.isBefore(LocalDateTime.now().plusDays(3).plusMinutes(1)));
     }
 
     @Test

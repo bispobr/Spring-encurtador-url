@@ -5,7 +5,6 @@ import com.site.url.dto.UrlRespostaDTO;
 import com.site.url.mapper.UrlMapper;
 import com.site.url.model.Url;
 import com.site.url.repository.UrlRepository;
-import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
