@@ -1,5 +1,6 @@
 package com.site.url.exception;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,11 +15,12 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+@Slf4j
 @RestControllerAdvice
 public class ControleDeExcecao {
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Map<String, String>> MetodosEntradaInvalidaException(MethodArgumentNotValidException ex) {
+    public ResponseEntity<Map<String, String>> metodosEntradaInvalidaException(MethodArgumentNotValidException ex) {
         Map<String, String> errors = ex.getBindingResult()
                 .getFieldErrors()
                 .stream()
@@ -46,16 +48,15 @@ public class ControleDeExcecao {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException ex, WebRequest request) {
-
         Map<String, Object> body = new HashMap<>();
         body.put("error", "Requisição JSON malformada");
-
         return new ResponseEntity<>(body, new HttpHeaders(), HttpStatus.BAD_REQUEST);
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<String> handleOutrasExceptions(Exception ex) {
+    public ResponseEntity<Map<String, String>> handleOutrasExceptions(Exception ex) {
+        log.error("Erro inesperado ao processar requisição", ex);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body("Erro inesperado: " + ex.getMessage());
+                .body(Map.of("error", "Erro interno do servidor"));
     }
 }
