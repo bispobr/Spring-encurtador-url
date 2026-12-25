@@ -7,10 +7,10 @@ import com.site.url.model.Url;
 import com.site.url.repository.UrlRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.InjectMocks;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
-import org.mockito.MockitoAnnotations;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
@@ -20,54 +20,101 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
 
+@ExtendWith(MockitoExtension.class)
 class UrlServiceTest {
 
     @Mock
     private UrlRepository urlRepository;
 
-    @Mock
-    private UrlMapper mapper;
-
-    @Autowired
-    @InjectMocks
     private UrlService urlService;
 
     @BeforeEach
-    void setup(){
-        MockitoAnnotations.openMocks(this);
+    void setup() {
+        urlService = new UrlService(urlRepository, new UrlMapper(), "https://short.example", 10);
     }
 
     @Test
-    void urlCurtaMontagem_DeveRetornarUrlRespostaDTO_QuandoSucesso() {
-        UrlRequisicaoDTO requisicaoDTO = new UrlRequisicaoDTO("https://meusite.com/page");
-        Url entidade = new Url();
-        entidade.setUrlLonga(requisicaoDTO.urlLonga());
+    void urlCurtaMontagem_DeveCriarCodigoAleatorioEUnico() {
+        UrlRequisicaoDTO requisicao = new UrlRequisicaoDTO("https://meusite.com/page");
+        when(urlRepository.findByUrlLonga(requisicao.urlLonga())).thenReturn(Optional.empty());
+        when(urlRepository.findByUrlCurta(anyString())).thenReturn(Optional.empty());
+        when(urlRepository.saveAndFlush(any(Url.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        UrlRespostaDTO respostaEsperada = new UrlRespostaDTO("https://aaa.com/abc12345");
+        UrlRespostaDTO resposta = urlService.urlCurtaMontagem(requisicao);
 
-        when(mapper.paraUrl(requisicaoDTO)).thenReturn(entidade);
-        when(mapper.paraResposta(any(Url.class))).thenReturn(respostaEsperada);
-
-        UrlRespostaDTO resposta = urlService.urlCurtaMontagem(requisicaoDTO);
-
-        assertNotNull(resposta);
-        assertEquals("https://aaa.com/abc12345", resposta.urlCurta());
-
-        verify(urlRepository).save(any(Url.class));
-        verify(mapper).paraResposta(any(Url.class));
+        assertNotNull(resposta.urlCurta());
+        assertTrue(resposta.urlCurta().matches("[A-Za-z0-9]{10}"));
+        verify(urlRepository).saveAndFlush(any(Url.class));
     }
 
     @Test
-    void getUrlOriginal_DeveRetornarFound_QuandoUrlExisteENaoExpirou() {
-        String curta = "abc12345";
-        Url url = new Url();
-        url.setUrlCurta(curta);
-        url.setUrlLonga("https://meusite.com/page");
-        url.setDataExpiracao(LocalDateTime.now().plusDays(5));
+    void urlCurtaMontagem_DeveReutilizarCodigoQuandoUrlJaExiste() {
+        UrlRequisicaoDTO requisicao = new UrlRequisicaoDTO("https://meusite.com/page");
+        Url existente = urlValida("codigo1234", requisicao.urlLonga(), LocalDateTime.now().plusDays(5));
+        when(urlRepository.findByUrlLonga(requisicao.urlLonga())).thenReturn(Optional.of(existente));
 
+        UrlRespostaDTO resposta = urlService.urlCurtaMontagem(requisicao);
+
+        assertEquals("codigo1234", resposta.urlCurta());
+        verify(urlRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void urlCurtaMontagem_DeveRenovarExpiracaoDeUrlExistenteExpirada() {
+        UrlRequisicaoDTO requisicao = new UrlRequisicaoDTO("https://meusite.com/page");
+        Url existente = urlValida("codigo1234", requisicao.urlLonga(), LocalDateTime.now().minusDays(1));
+        when(urlRepository.findByUrlLonga(requisicao.urlLonga())).thenReturn(Optional.of(existente));
+
+        UrlRespostaDTO resposta = urlService.urlCurtaMontagem(requisicao);
+
+        assertEquals("codigo1234", resposta.urlCurta());
+        assertTrue(existente.getDataExpiracao().isAfter(LocalDateTime.now()));
+        verify(urlRepository).save(existente);
+    }
+
+    @Test
+    void urlCurtaMontagem_DeveTentarOutroCodigoQuandoDetectaColisao() {
+        UrlRequisicaoDTO requisicao = new UrlRequisicaoDTO("https://meusite.com/page");
+        Url colisao = urlValida("ocupado1234", "https://outro.com", LocalDateTime.now().plusDays(5));
+        when(urlRepository.findByUrlLonga(requisicao.urlLonga())).thenReturn(Optional.empty());
+        when(urlRepository.findByUrlCurta(anyString())).thenReturn(Optional.of(colisao), Optional.empty());
+        when(urlRepository.saveAndFlush(any(Url.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        UrlRespostaDTO resposta = urlService.urlCurtaMontagem(requisicao);
+
+        assertTrue(resposta.urlCurta().matches("[A-Za-z0-9]{10}"));
+        verify(urlRepository, times(2)).findByUrlCurta(anyString());
+        verify(urlRepository).saveAndFlush(any(Url.class));
+    }
+
+    @Test
+    void urlCurtaMontagem_DeveTratarColisaoConcorrenteDoBanco() {
+        UrlRequisicaoDTO requisicao = new UrlRequisicaoDTO("https://meusite.com/page");
+        Url colisao = urlValida("ocupado1234", "https://outro.com", LocalDateTime.now().plusDays(5));
+        when(urlRepository.findByUrlLonga(requisicao.urlLonga())).thenReturn(Optional.empty());
+        when(urlRepository.findByUrlCurta(anyString())).thenReturn(Optional.empty(), Optional.of(colisao), Optional.empty());
+        when(urlRepository.saveAndFlush(any(Url.class)))
+                .thenThrow(new DataIntegrityViolationException("unique"))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        UrlRespostaDTO resposta = urlService.urlCurtaMontagem(requisicao);
+
+        assertTrue(resposta.urlCurta().matches("[A-Za-z0-9]{10}"));
+        verify(urlRepository, times(2)).saveAndFlush(any(Url.class));
+    }
+
+    @Test
+    void montarUrlPublica_DeveUsarOrigemConfigurada() {
+        assertEquals("https://short.example/abc1234567", urlService.montarUrlPublica("abc1234567"));
+    }
+
+    @Test
+    void getUrlOriginal_DeveRetornarFoundQuandoUrlExisteENaoExpirou() {
+        String curta = "abc1234567";
+        Url url = urlValida(curta, "https://meusite.com/page", LocalDateTime.now().plusDays(5));
         when(urlRepository.findByUrlCurta(curta)).thenReturn(Optional.of(url));
 
         ResponseEntity<Void> response = urlService.getUrlOriginal(curta);
@@ -77,7 +124,7 @@ class UrlServiceTest {
     }
 
     @Test
-    void getUrlOriginal_DeveRetornarNotFound_QuandoUrlNaoExiste() {
+    void getUrlOriginal_DeveRetornarNotFoundQuandoUrlNaoExiste() {
         when(urlRepository.findByUrlCurta("naoencontrada")).thenReturn(Optional.empty());
 
         ResponseEntity<Void> response = urlService.getUrlOriginal("naoencontrada");
@@ -86,19 +133,33 @@ class UrlServiceTest {
     }
 
     @Test
-    void getUrlOriginal_DeveRetornarNotFound_QuandoUrlExpirada() {
-        String curta = "expirada";
-        Url url = new Url();
-        url.setUrlCurta(curta);
-        url.setUrlLonga("https://expirada.com");
-        url.setDataExpiracao(LocalDateTime.now().minusDays(1));
+    void getUrlOriginal_DeveRemoverUrlExpiradaERetornarNotFound() {
+        Url url = urlValida("expirada123", "https://expirada.com", LocalDateTime.now().minusDays(1));
+        when(urlRepository.findByUrlCurta("expirada123")).thenReturn(Optional.of(url));
 
-        when(urlRepository.findByUrlCurta(curta)).thenReturn(Optional.of(url));
-
-        ResponseEntity<Void> response = urlService.getUrlOriginal(curta);
+        ResponseEntity<Void> response = urlService.getUrlOriginal("expirada123");
 
         assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
         verify(urlRepository).delete(url);
     }
 
+    @Test
+    void construtor_DeveRejeitarOrigemPublicaInvalida() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new UrlService(urlRepository, new UrlMapper(), "ftp://short.example", 10));
+    }
+
+    @Test
+    void construtor_DeveRejeitarPrazoDeExpiracaoNaoPositivo() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new UrlService(urlRepository, new UrlMapper(), "https://short.example", 0));
+    }
+
+    private Url urlValida(String codigo, String original, LocalDateTime expiracao) {
+        Url url = new Url();
+        url.setUrlCurta(codigo);
+        url.setUrlLonga(original);
+        url.setDataExpiracao(expiracao);
+        return url;
+    }
 }

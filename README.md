@@ -2,25 +2,24 @@
 
 API REST desenvolvida com Java e Spring Boot para encurtamento e redirecionamento de URLs.
 
-O serviço recebe uma URL original, gera um identificador curto e armazena a associação entre a URL original e seu identificador. As URLs encurtadas possuem prazo de validade definido pela aplicação.
+O serviço recebe uma URL original, gera um identificador curto aleatório, armazena a associação e disponibiliza um link público configurável. As URLs encurtadas possuem prazo de validade configurável.
 
 ## Funcionalidades
 
-- Criação de URLs encurtadas
-- Geração de identificadores com letras e números
-- Identificadores com comprimento variável entre 5 e 10 caracteres
-- Armazenamento das URLs encurtadas
-- Redirecionamento para a URL original
-- Expiração das URLs conforme a configuração da aplicação
+- Criação idempotente de URLs encurtadas
+- Geração de identificadores aleatórios com unicidade garantida pelo banco
+- Identificadores de 10 caracteres alfanuméricos
+- Armazenamento e redirecionamento das URLs
+- Expiração configurável das URLs (padrão: 10 dias)
 - Documentação interativa com Swagger/OpenAPI
-- Monitoramento com Spring Boot Actuator
+- Monitoramento de saúde com Spring Boot Actuator
 - Testes automatizados com JUnit 5 e Mockito
 - Execução em container Docker
 
 ## Tecnologias
 
 - Java 21+
-- Spring Boot
+- Spring Boot 3.4.3
 - Spring Web
 - Spring Data JPA
 - H2 Database
@@ -38,7 +37,7 @@ O serviço recebe uma URL original, gera um identificador curto e armazena a ass
 - Maven
 - Docker (opcional)
 
-## Executando o projeto
+## Executando em desenvolvimento
 
 Clone o repositório:
 
@@ -47,17 +46,32 @@ git clone https://github.com/bispobr/Spring-encurtador-url.git
 cd Spring-encurtador-url
 ```
 
-Execute a aplicação com Maven:
+O perfil `dev` é ativado por padrão e utiliza `http://localhost:8080` como origem pública. Execute:
 
 ```bash
 mvn spring-boot:run
 ```
 
-A API estará disponível em:
+O console H2 fica disponível somente nesse perfil, em:
 
 ```text
-http://localhost:8080
+http://localhost:8080/h2-console
 ```
+
+## Configuração de produção
+
+Ative o perfil `prod` e informe a origem pública canônica. A variável `APP_PUBLIC_BASE_URL` é obrigatória em produção. O prazo de validade pode ser ajustado com `APP_URL_EXPIRATION_DAYS` (padrão: 10 dias).
+
+Exemplo:
+
+```bash
+export SPRING_PROFILES_ACTIVE=prod
+export APP_PUBLIC_BASE_URL=https://seu-dominio.example
+export APP_URL_EXPIRATION_DAYS=10
+java -jar target/url-0.0.1-SNAPSHOT.jar
+```
+
+A aplicação não utiliza automaticamente o cabeçalho `Host` nem cabeçalhos de proxy para montar os links públicos. Configure a variável com a origem externa efetivamente utilizada pelos clientes.
 
 ## Swagger / OpenAPI
 
@@ -69,11 +83,13 @@ http://localhost:8080/swagger-ui/index.html
 
 ## Actuator
 
-Endpoint de saúde:
+Somente o endpoint de saúde é exposto pela configuração padrão:
 
 ```text
 http://localhost:8080/actuator/health
 ```
+
+Detalhes internos de saúde e métricas não são expostos publicamente.
 
 ## API Endpoints
 
@@ -88,11 +104,11 @@ Exemplo de requisição:
 
 ```json
 {
-  "url": "https://www.exemplo.com/"
+  "urlLonga": "https://www.exemplo.com/"
 }
 ```
 
-A aplicação retorna o identificador utilizado para acessar a URL encurtada.
+O campo `urlLonga` é obrigatório, deve conter uma URL válida e aceita no máximo 2.048 caracteres. Solicitações repetidas para a mesma URL original reutilizam o código curto existente.
 
 ### Redirecionar para a URL original
 
@@ -106,32 +122,9 @@ O parâmetro `encurtamento` corresponde ao identificador gerado no processo de c
 |---|---|---|
 | `encurtamento` | `String` | Identificador da URL encurtada. |
 
-Fluxo simplificado:
-
-```text
-URL original
-     │
-     ▼
-POST /shorten-url
-     │
-     ▼
-Gerador de identificador
-     │
-     ▼
-URL encurtada
-     │
-     ▼
-GET /{encurtamento}
-     │
-     ▼
-URL original
-```
-
 ## Persistência
 
-O projeto utiliza **H2 Database** como banco de dados em memória para desenvolvimento e testes.
-
-As informações das URLs encurtadas são persistidas durante a execução da aplicação.
+O projeto utiliza H2 em memória para desenvolvimento e testes. A configuração de um banco de dados persistente para produção deve ser definida conforme o ambiente de implantação.
 
 ## Testes
 
@@ -140,8 +133,6 @@ Execute os testes com:
 ```bash
 mvn test
 ```
-
-O projeto utiliza JUnit 5 e Mockito para os testes automatizados.
 
 ## Docker
 
@@ -157,12 +148,14 @@ Gere a imagem Docker:
 docker build -t url .
 ```
 
-Execute o container:
+Execute o container em desenvolvimento:
 
 ```bash
 docker run -p 8080:8080 url
 ```
 
+Para produção, configure as variáveis de ambiente e o perfil `prod` no container.
+
 ## Status
 
-Projeto desenvolvido para praticar a construção de uma API REST com Spring Boot, persistência com JPA, geração de URLs encurtadas, redirecionamento, documentação OpenAPI, monitoramento, testes automatizados e execução em containers.
+Projeto de API REST com Spring Boot, persistência JPA, geração e redirecionamento de URLs encurtadas, documentação OpenAPI, monitoramento de saúde e testes automatizados.
